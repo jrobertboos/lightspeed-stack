@@ -27,7 +27,7 @@ from pydantic_ai.embeddings import Embedder, EmbeddingSettings
 
 from knowledge.sources.base import VectorStore, VectorStoreKnowledgeSource
 from knowledge.sources.utils import embedder_for_model, retrieval_mode
-from knowledge.types import KnowledgeMatch, KnowledgeReadiness
+from knowledge.types import KnowledgeChunk, KnowledgeDocument, KnowledgeMatch, KnowledgeReadiness
 from log import get_logger
 from models.config import RagConfiguration, RagStore
 
@@ -99,6 +99,7 @@ class PgVectorVectorStore(
     async def search(  # pylint: disable=too-many-locals,too-many-branches
         self,
         embeddings: list[list[float]],
+        source_name: str,
         limit: int = 5,
         threshold: float = 0.0,
     ) -> list[KnowledgeMatch]:
@@ -112,6 +113,7 @@ class PgVectorVectorStore(
 
         Args:
             embeddings: Query embedding vectors.
+            source_name: Name of the source to search.
             limit: Maximum number of matches to return.
             threshold: Minimum similarity score to return.
 
@@ -160,14 +162,14 @@ class PgVectorVectorStore(
                         else "" if row_id is None else str(row_id)
                     )
                     chunk_metadata = document.get("chunk_metadata")
-                    source: Optional[str] = None
+                    citation: Optional[str] = None
                     if isinstance(chunk_metadata, Mapping):
-                        raw_source = chunk_metadata.get("source")
-                        if raw_source is not None:
-                            source = (
-                                raw_source
-                                if isinstance(raw_source, str)
-                                else str(raw_source)
+                        raw_citation = chunk_metadata.get("source")
+                        if raw_citation is not None:
+                            citation = (
+                                raw_citation
+                                if isinstance(raw_citation, str)
+                                else str(raw_citation)
                             )
                     raw_metadata = document.get("metadata")
                     metadata = (
@@ -177,11 +179,20 @@ class PgVectorVectorStore(
                     current = best.get(chunk_id)
                     if current is None or score > current.score:
                         best[chunk_id] = KnowledgeMatch(
-                            content=content,
+                            chunk=KnowledgeChunk(
+                                content=content,
+                                id=chunk_id,
+                                source=source_name,
+                                metadata=metadata,
+                            ),
+                            document=KnowledgeDocument(
+                                url=None,
+                                title=None,
+                                id=chunk_id,
+                                source=source_name,
+                                metadata=metadata,
+                            ),
                             score=score,
-                            id=chunk_id,
-                            source=source,
-                            metadata=metadata,
                         )
 
         ranked = sorted(best.values(), key=lambda match: match.score, reverse=True)
